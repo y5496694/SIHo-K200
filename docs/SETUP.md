@@ -2,6 +2,8 @@
 
 This is a single-card inference backend for the Baidu Kunlun K200 (KL1). The tested board exposes two processing devices (PDs) with 8,064 MiB of HBM each. The host handles loading, orchestration and I/O. In `solo` mode supported model operators run on the card. Unsupported operations return an error.
 
+The project code and documentation by SIHo are distributed under the [MIT License](../LICENSE). See [third-party notices](../THIRD_PARTY.md) for external components.
+
 ## Build the core
 
 Use Ubuntu 24.04 on x86-64 with Python 3.12 and a working Kunlun driver. Obtain the [vendor dependencies](../THIRD_PARTY.md) separately. The repository contains no model weights or driver installer.
