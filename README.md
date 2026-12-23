@@ -1,5 +1,7 @@
 # SIHo - K200
 
+[MIT 라이선스](LICENSE) · [개발 기록과 실행 939건](history/README.md) · [27B 장문 성능](dense27/RESULTS.md) · [35B 최적화 실험](history/QWEN4.md)
+
 Experimental inference backend for a Baidu Kunlun K200 (KL1). It supports device-resident inference, selected CUDA host APIs and Vulkan compute workloads. [English setup guide](docs/SETUP.md) · [Third-party components](THIRD_PARTY.md)
 
 K200 한 장의 두 연산 장치(PD)를 사용하는 추론 백엔드입니다. 작은 언어 모델, PyTorch와 ONNX 추론, 이미지와 영상 생성부터 시작할 수 있습니다. **27B와 35B 전용 실행기는 추가 소스와 라이브러리가 필요합니다.** 아래 표에서 필요한 모듈을 먼저 확인하세요.
@@ -102,6 +104,8 @@ make strict
 16K 대화 예시는 MTP 초안 파일도 필요합니다. 초안이 없다면 `--lookup`을 빼고 `--mtp 0`을 사용하세요. 문맥 한도는 서식과 이전 대화, 답변 예산을 포함합니다. Q8 캐시와 빠른 입력은 답변을 바꿀 수 있습니다. `--document-cache`는 토큰과 중간 상태를 암호화하지 않고 저장합니다. 본인만 접근할 수 있는 디렉터리에서 직접 만든 캐시만 사용하세요.
 
 ## 측정 결과
+
+[날짜별 개발 과정](history/DEVELOPMENT.md)과 [실험 자료](history/README.md)에서 개선 전후 수치, 중단된 실험, 장치별 메모리와 온도를 확인할 수 있습니다. `python3 -B history/verify.py`로 주요 수치를 다시 계산할 수 있습니다.
 
 개발 장비 한 대에서 측정했습니다. 생성 속도는 첫 토큰 이후 구간이고 입력 시간은 모델 준비를 제외합니다. 추가 모듈의 측정은 해당 외부 의존성을 갖춘 개발 환경에서 수행했습니다.
 

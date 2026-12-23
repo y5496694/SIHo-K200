@@ -1,5 +1,7 @@
 # SIHo - K200 setup
 
+The [development archive](../history/README.md) includes Korean notes and CSV measurements from 939 monitored runs. Run `python3 -B history/verify.py` at the project root to check the data and recompute selected results without a card or model.
+
 This is a single-card inference backend for the Baidu Kunlun K200 (KL1). The tested board exposes two processing devices (PDs) with 8,064 MiB of HBM each. The host handles loading, orchestration and I/O. In `solo` mode supported model operators run on the card. Unsupported operations return an error.
 
 The project code and documentation by SIHo are distributed under the [MIT License](../LICENSE). See [third-party notices](../THIRD_PARTY.md) for external components.

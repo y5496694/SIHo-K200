@@ -1,0 +1,289 @@
+{
+  "solo-q4": {
+    "task_delta": {
+      "0": 2553,
+      "1": 2299
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 74.54943297800037,
+      "user_s": 5.366351,
+      "system_s": 21.513767
+    },
+    "peak_temp_c": 39.0,
+    "sampled_peak_mib": {
+      "0": 3508.0,
+      "1": 3550.0
+    },
+    "decode_tps": null,
+    "setup_s": 14.4765,
+    "prefill_s": 56.0671,
+    "cpu_graph_calls": 0,
+    "expert_transfer_bytes": 4694409216
+  },
+  "solo-q4-12": {
+    "task_delta": {
+      "0": 18849,
+      "1": 17013
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 118.21668995599975,
+      "user_s": 5.711069,
+      "system_s": 53.984101
+    },
+    "peak_temp_c": 39.0,
+    "sampled_peak_mib": {
+      "0": 5236.0,
+      "1": 5278.0
+    },
+    "decode_tps": 0.3210623310409483,
+    "setup_s": 14.5547,
+    "prefill_s": 56.1295,
+    "cpu_graph_calls": 0,
+    "expert_transfer_bytes": 6283984896
+  },
+  "solo-q4-0": {
+    "task_delta": {
+      "0": 18849,
+      "1": 17013
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 119.15201350699954,
+      "user_s": 5.580792,
+      "system_s": 54.208709
+    },
+    "peak_temp_c": 39.0,
+    "sampled_peak_mib": {
+      "0": 3508.0,
+      "1": 3550.0
+    },
+    "decode_tps": 0.3134141245298788,
+    "setup_s": 14.5258,
+    "prefill_s": 55.9615,
+    "cpu_graph_calls": 0,
+    "expert_transfer_bytes": 8870952960
+  },
+  "solo-q4-warm": {
+    "task_delta": {
+      "0": 21400,
+      "1": 19310
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 177.52781502300058,
+      "user_s": 5.934583,
+      "system_s": 65.43278600000001
+    },
+    "peak_temp_c": 39.0,
+    "sampled_peak_mib": {
+      "0": 6388.0,
+      "1": 6430.0
+    }
+  },
+  "solo-q4-warm/turn-1": {
+    "decode_tps": 0.32275416890801506,
+    "setup_s": 14.7522,
+    "prefill_s": 56.1377,
+    "cpu_graph_calls": 0,
+    "expert_transfer_bytes": 5740756992
+  },
+  "solo-q4-warm/turn-2": {
+    "decode_tps": null,
+    "setup_s": 0.0982525,
+    "prefill_s": 56.073,
+    "cpu_graph_calls": 0,
+    "expert_transfer_bytes": 4411883520
+  },
+  "solo-v2-pack": {
+    "task_delta": {
+      "0": 54089,
+      "1": 0
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 4.513950341000054,
+      "user_s": 2.43168,
+      "system_s": 2.010764
+    },
+    "peak_temp_c": 39.0,
+    "sampled_peak_mib": {
+      "0": 1686.0,
+      "1": 0.0
+    },
+    "decode_tps": 63.579875979891206,
+    "transfers": {
+      "host_to_card_bytes": 920,
+      "card_to_host_bytes": 440,
+      "readbacks": 55,
+      "peer_bytes": 0,
+      "input_ids": 230,
+      "selected_ids": 55,
+      "host_token_ids_only": true
+    }
+  },
+  "solo-v2-raw": {
+    "task_delta": {
+      "0": 59230,
+      "1": 0
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 5.521442430999741,
+      "user_s": 2.47903,
+      "system_s": 2.516857
+    },
+    "peak_temp_c": 40.0,
+    "sampled_peak_mib": {
+      "0": 2039.0,
+      "1": 0.0
+    },
+    "decode_tps": 29.937237091342027,
+    "transfers": {
+      "host_to_card_bytes": 920,
+      "card_to_host_bytes": 440,
+      "readbacks": 55,
+      "peer_bytes": 0,
+      "input_ids": 230,
+      "selected_ids": 55,
+      "host_token_ids_only": true
+    }
+  },
+  "solo-v2-dual": {
+    "task_delta": {
+      "0": 27353,
+      "1": 26746
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 4.557765259000007,
+      "user_s": 2.4895910000000003,
+      "system_s": 2.008137
+    },
+    "peak_temp_c": 39.0,
+    "sampled_peak_mib": {
+      "0": 1299.0,
+      "1": 520.0
+    },
+    "decode_tps": 63.2242827626568,
+    "transfers": {
+      "host_to_card_bytes": 920,
+      "card_to_host_bytes": 440,
+      "readbacks": 55,
+      "peer_bytes": 1021440,
+      "input_ids": 230,
+      "selected_ids": 55,
+      "host_token_ids_only": true
+    }
+  },
+  "solo-v2-long": {
+    "task_delta": {
+      "0": 114095,
+      "1": 0
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 5.564113075999558,
+      "user_s": 2.786284,
+      "system_s": 2.694882
+    },
+    "peak_temp_c": 40.0,
+    "sampled_peak_mib": {
+      "0": 1810.0,
+      "1": 0.0
+    },
+    "decode_tps": 63.13856538100381,
+    "transfers": {
+      "host_to_card_bytes": 924,
+      "card_to_host_bytes": 936,
+      "readbacks": 117,
+      "peer_bytes": 0,
+      "input_ids": 231,
+      "selected_ids": 117,
+      "host_token_ids_only": true
+    }
+  },
+  "solo-v2-image": {
+    "task_delta": {
+      "0": 36372,
+      "1": 33776
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 9.944021618000079,
+      "user_s": 5.315428,
+      "system_s": 2.655951
+    },
+    "peak_temp_c": 40.0,
+    "sampled_peak_mib": {
+      "0": 3024.0,
+      "1": 2069.0
+    },
+    "hybrid_rgb_mae": 1.6844596862792969,
+    "sha256": "60bf37268469ec579b0f41b7ebb9a45048e1ace4df6d675359738a9880232feb",
+    "total_s": 4.677,
+    "hybrid_s": 22.934,
+    "speedup": 4.9035706649561694,
+    "loop_uploads": 0,
+    "loop_readbacks": 0
+  },
+  "solo-v2-video": {
+    "task_delta": {
+      "0": 174926,
+      "1": 1476
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 19.444481364999774,
+      "user_s": 5.893288,
+      "system_s": 2.373587
+    },
+    "peak_temp_c": 41.0,
+    "sampled_peak_mib": {
+      "0": 5467.0,
+      "1": 938.0
+    },
+    "sha256": "559655e9b0c9e014c7bc54d2773bf40fee3c34d28d23f3215e01e01a08e951e9",
+    "total_s": 13.354,
+    "hybrid_s": 65.512,
+    "speedup": 4.905796016174929,
+    "loop_uploads": 0,
+    "loop_readbacks": 0
+  },
+  "solo-512": {
+    "task_delta": {
+      "0": 95101,
+      "1": 92496
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 19.312405822000073,
+      "user_s": 5.398645,
+      "system_s": 3.049959
+    },
+    "peak_temp_c": 41.0,
+    "sampled_peak_mib": {
+      "0": 4563.0,
+      "1": 2284.0
+    },
+    "total_s": 14.304
+  },
+  "solo-stream": {
+    "task_delta": {
+      "0": 2553,
+      "1": 2299
+    },
+    "host": {
+      "stage": "host",
+      "elapsed_s": 74.53569694199996,
+      "user_s": 5.450219,
+      "system_s": 21.439176
+    },
+    "peak_temp_c": 39.0,
+    "sampled_peak_mib": {
+      "0": 5236.0,
+      "1": 5278.0
+    }
+  }
+}
