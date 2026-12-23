@@ -4,6 +4,15 @@
 
 Experimental inference backend for a Baidu Kunlun K200 (KL1). It supports device-resident inference, selected CUDA host APIs and Vulkan compute workloads. [English setup guide](docs/SETUP.md) · [Third-party components](THIRD_PARTY.md)
 
+<p align="center">
+  <a href="https://youtu.be/G5_5zgd-UKU"><img src="docs/images/siho-k200-overview.jpg" width="74%" alt="YouTube 본편 재생 | K200 한 장으로 Qwen3.8 27B 실행" title="Watch the full video on YouTube (52s)"></a>
+  <a href="https://youtube.com/shorts/AiuzxYY0vQU"><img src="docs/images/siho-k200-shorts.jpg" width="23.4%" alt="YouTube 쇼츠 재생 | 최고 21.489 TPS와 중앙값 12.545 TPS 비교" title="Watch the TPS comparison on YouTube Shorts (25s)"></a>
+  <br>
+  <a href="https://youtu.be/G5_5zgd-UKU">▶ 본편 · 27B 추론 구조 (52초)</a>
+  &nbsp;·&nbsp;
+  <a href="https://youtube.com/shorts/AiuzxYY0vQU">▶ 쇼츠 · 초당 토큰 수 비교 (25초)</a>
+</p>
+
 K200 한 장의 두 연산 장치(PD)를 사용하는 추론 백엔드입니다. 작은 언어 모델, PyTorch와 ONNX 추론, 이미지와 영상 생성부터 시작할 수 있습니다. **27B와 35B 전용 실행기는 추가 소스와 라이브러리가 필요합니다.** 아래 표에서 필요한 모듈을 먼저 확인하세요.
 
 | 하고 싶은 일 | 필요한 구성 | 시작 문서 |
