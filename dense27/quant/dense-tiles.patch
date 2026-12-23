@@ -1,0 +1,71 @@
+--- a/src/q4-common.inc
++++ b/src/q4-common.inc
+@@ -535,9 +535,26 @@
+         const char * mode = std::getenv("KUNLUN_DENSE_TILE_STREAM");
+         return mode && std::strcmp(mode, "1") == 0 && optional_kernel_available("kunlun-dense-tile-stream");
+     }();
++    // The dual-PD layout already streams gate/up and QKV. Extend streaming
++    // to down, preserving the established tile sizes and accumulation order.
++    enum class D27Tiles { base, stream, small, three, wide };
++    static const auto d27_mode = [] {
++        const char * v = std::getenv("K200_D27_TILES");
++        if (!v || !std::strcmp(v,"small")) return D27Tiles::small;
++        if (!std::strcmp(v,"stream")) return D27Tiles::stream;
++        if (!std::strcmp(v,"three")) return D27Tiles::three;
++        if (!std::strcmp(v,"wide")) return D27Tiles::wide;
++        if (std::strcmp(v,"base")) std::fprintf(stderr,"DENSE27 invalid K200_D27_TILES, using base kernels\n");
++        return D27Tiles::base;
++    }();
++    // All three shapes use 32 K32-by-N32 blocks per tile, no narrow tail.
++    // The small/three kernels unroll their block loops by 4/8 respectively.
++    const bool d27_shape = d27_mode != D27Tiles::base && !panel && parts == 1 &&
++        ((nt == 256 && kt == 128 && ((k == 8704 && n == 5120) || (k == 5120 && n == 8704))) ||
++         (nt == 512 && kt == 64 && k == 5120 && n == 8192));
+     const bool stream = stream_tiles && dense_small_batch(m) && !dtype &&
+         ((k == 5120 && ((n==3072 && std::getenv("KUNLUN_MTP_QUERY_FOUR")) || n == 4096 || n == 4352 || n == 6144 || n == 8192 || n == 8704)) ||
+-         (n == 5120 && (k == 4352 || k == 6144)) || dense_output_shard(k, n));
++         (n == 5120 && (k == 4352 || k == 6144)) || dense_output_shard(k, n) || d27_shape);
+     static const bool balance_tiles = [] {
+         const char * mode = std::getenv("KUNLUN_DENSE_TILE_BALANCED");
+         return mode && std::strcmp(mode, "1") == 0 && optional_kernel_available("kunlun-dense-tile-balanced");
+@@ -548,14 +565,18 @@
+         const char * flag = std::getenv("KUNLUN_DENSE_SMALL_COUNTERS");
+         return flag && std::strcmp(flag, "1")==0 && optional_kernel_available("kunlun-dense-tile-small");
+     }();
+-    const bool small = balanced && m >= 2 && m <= 5 && have_small;
++    const bool d27_small = stream && d27_shape && d27_mode != D27Tiles::stream &&
++        (m <= 5 || d27_mode == D27Tiles::wide);
++    const bool small = have_small && ((balanced && m >= 2 && m <= 5) || d27_small);
+     static const bool have_three = []{
+         const char * value = std::getenv("KUNLUN_DENSE_THREE");
+         return value && std::strcmp(value,"1")==0 && optional_kernel_available("kunlun-dense-tile-three");
+     }();
+-    const bool three = stream && m==3 && have_three &&
++    static const bool d27_three = d27_mode == D27Tiles::three &&
++        optional_kernel_available("kunlun-dense-tile-three");
++    const bool three = (d27_small && m == 3 && d27_three) || (stream && m==3 && have_three &&
+         ((nt==256 && kt==128) || (nt==512 && kt==64)) &&
+-        ((k==5120 && (n==4352 || n==4096 || n==6144 || (n==3072 && std::getenv("KUNLUN_MTP_QUERY_FOUR")))) || (k==4352 && n==5120) || (k==6144 && n==2560));
++        ((k==5120 && (n==4352 || n==4096 || n==6144 || (n==3072 && std::getenv("KUNLUN_MTP_QUERY_FOUR")))) || (k==4352 && n==5120) || (k==6144 && n==2560)));
+     const int layout=panel?kunlun_tile_pack::pick(k,n):0;
+     const bool packed_ffn = layout && stream && m>=2 && m<=5 &&
+           (kunlun_tile_pack::wide(k,n)?(kt==64 && nt==512):(kt==128 && nt==256));
+@@ -598,6 +619,18 @@
+         }
+     }
+     const int program = panel_span ? 69 : packed_ffn ? 59+layout : three ? 59 : small ? 58 : balanced ? 56 : stream ? 55 : owners ? (parts == 4 ? 20 : 19) : 8 + path - 1;
++    if (stream && d27_shape) {
++        // Log once per shape and selected kernel. The library's ordinary
++        // first-load diagnostic can be consumed by another shape.
++        static thread_local bool seen[3][3]{};
++        const int shape = k == 8704 ? 0 : n == 8704 ? 1 : 2;
++        const int kind = three ? 2 : small ? 1 : 0;
++        if (!seen[shape][kind]) {
++            seen[shape][kind] = true;
++            std::fprintf(stderr,"DENSE27 tile %s K=%d N=%d M=%d NT=%d KT=%d\n",
++                         three ? "three" : small ? "small" : "stream", k,n,m,nt,kt);
++        }
++    }
+     if (stream) {
+         name = panel_span ? "kunlun-dense-panel-span" : packed_ffn ? kunlun_tile_pack::entry(layout) : three ? "kunlun-dense-tile-three" : small ? "kunlun-dense-tile-small" : balanced ? "kunlun-dense-tile-balanced" : "kunlun-dense-tile-stream";
+         if (!s.programs[program].fn) {

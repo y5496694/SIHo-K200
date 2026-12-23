@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ -f "${K200_HOME:-$HOME/k200}/env.sh" ]]; then
+    source "${K200_HOME:-$HOME/k200}/env.sh"
+else
+    source ./scripts/sdk-env.sh
+fi
+inc=.headers/usr/include
+if [[ -f /usr/include/python3.12/Python.h ]]; then
+    inc=/usr/include
+elif [[ ! -f $inc/python3.12/Python.h ]]; then
+    echo 'Python 3.12 development headers required (Ubuntu package python3.12-dev).' >&2
+    exit 2
+fi
+g++ -std=c++17 -O2 -fPIC -fvisibility=hidden -shared -Wall -Wextra -Werror \
+    -isystem "$inc/python3.12" -isystem "$inc" -isystem "$inc/x86_64-linux-gnu" \
+    -isystem .venv/lib/python3.12/site-packages/torch/include \
+    -isystem "$XRE/include" -isystem "$XDNN/include" native/resident.cpp \
+    -L"$XRE/lib64" -L"$XDNN/so" -Wl,-rpath,"$XRE/lib64:$XDNN/so" \
+    -lxpuapi -lxpurt -pthread -o k200/_resident.so.new
+mv k200/_resident.so.new k200/_resident.so

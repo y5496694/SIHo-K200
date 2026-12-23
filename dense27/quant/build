@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ -f "${K200_HOME:-$HOME/k200}/env.sh" ]]; then
+    source "${K200_HOME:-$HOME/k200}/env.sh"
+else
+    source ../../scripts/sdk-env.sh
+fi
+run="${K200_LAUNCH_PACK:-${K200_HOME:-$HOME/k200}/k200-launch-pack-v1}"
+prefix="$run/install"
+lib="$prefix/lib"
+fast="$PWD/build-lib"
+[[ -f "$fast/libkunlunk200.so.0" ]] || fast="$lib"
+test -f "$lib/kunlunk200/kernels/kunlun-dense-q6-onchip.bin"
+printf '%s\n' "-L$fast -Wl,--disable-new-dtags,-rpath,$fast:$XRE/lib64:$XDNN/so -lkunlunk200 -L$XRE/lib64 -L$XDNN/so -lxpuapi -lxpurt -pthread" >link.args
+cxx=(-std=c++17 -O3 -march=native -Wall -Wextra -Werror -isystem "$prefix/include" -isystem "$XRE/include" -isystem "$XDNN/include")
+g++ "${cxx[@]}" -fPIC -DKL_KERNEL_DIR="\"$lib/kunlunk200/kernels\"" -c mat.cpp -o mat.o.new
+mv mat.o.new mat.o
+if [[ "${1:-}" == test ]]; then
+    g++ "${cxx[@]}" check.cpp mat.o $(cat link.args) -o check.new
+    mv check.new check
+fi

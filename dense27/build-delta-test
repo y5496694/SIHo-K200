@@ -1,0 +1,14 @@
+#!/bin/bash
+# Compile only. Expects generated CL images and startup objects from make dense27.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+home="${K200_HOME:-$HOME/k200}"
+base="$home/qwen4-4pd"
+old="$base/experiments/sdnn-codex-v1"
+start="$old/ko-mtp/startup-quality"
+read -r -a libs <quant/link.args
+g++ -std=c++17 -O3 -ffp-contract=off -Wall -Wextra -Ibuild \
+    -I"$base/src-kunlun/include" -I"$base/src-kunlun/ggml/include" \
+    -I"${XRE:-$home/sdk/xpu-4.33.0}/include" -I"$start/k8-lifetime-v2" -I"$old/expert" \
+    test_delta_hw.cpp build/startup.cpp "${libs[@]}" -o build/gdn-bench.new
+mv build/gdn-bench.new build/gdn-bench

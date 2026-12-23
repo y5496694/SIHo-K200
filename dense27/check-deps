@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Check external build inputs without probing the card, compiling or loading models.
+set -eo pipefail
+home="${K200_HOME:-$HOME/k200}"
+if [[ -f "$home/env.sh" ]]; then
+    source "$home/env.sh"
+else
+    source "$(dirname -- "$0")/../scripts/sdk-env.sh"
+fi
+set -u
+vendor="${K200_KL1_VENDOR:-$home/dual/src/llama/vendor/KunlunK200}"
+pack="${K200_LAUNCH_PACK:-$home/k200-launch-pack-v1}"
+base="$home/qwen4-4pd"
+old="$base/experiments/sdnn-codex-v1"
+ko="$old/ko-mtp"
+start="$ko/startup-quality"
+warm="$ko/warm-baseline/owner-review/lib"
+fail=0
+require() {
+    local path
+    for path in "$@"; do
+        if [[ ! -f "$path" || ! -s "$path" || ! -r "$path" ]]; then
+            printf 'Missing or unreadable file %s\n' "$path" >&2
+            fail=1
+        fi
+    done
+}
+for name in XRE XDNN XTDK_DIR; do
+    if [[ -z "${!name:-}" ]]; then
+        printf 'Set %s in %s/env.sh\n' "$name" "$home" >&2
+        fail=1
+    fi
+done
+if [[ -n "${XRE:-}" ]]; then
+    require "$XRE/include/xpu/runtime.h" "$XRE/lib64/libxpurt.so" "$XRE/lib64/libxpurt.so.1"
+fi
+if [[ -n "${XDNN:-}" ]]; then
+    require "$XDNN/include/xpu/xdnn.h" "$XDNN/so/libxpuapi.so"
+fi
+if [[ -n "${XTDK_DIR:-}" ]]; then
+    require "$XTDK_DIR/bin/clang-10"
+fi
+require "$vendor"/{cmake/compile-native.sh,kernels/fp16-device.h}
+require "$base/src-kunlun"/{include/llama.h,ggml/include/ggml.h,ggml/include/gguf.h}
+require "$warm"/{libllama,libggml,libggml-base}.so.1
+require "$old/expert/activation.h" "$start"/startup.{cpp,h}
+require "$start/k8-lifetime-v2"/{fill-check,startup-fixture}.h
+require "$pack/library"/{cmake/compile-native.sh,include/kunlun/k200.h}
+require "$pack/library/src"/{k200.cpp,q4-layout.cpp,q4-common-pack.h,q4-common.inc,q4-activation.inc,q6-k.inc}
+require "$pack/library/kernels"/{kunlun-dense-tile-stream.xpu,kunlun-common-combo4-owners.xpu,kunlun-common-gemv-pair-preaddr-nmajor.xpu,common-q4/gemm-m128-owners.h}
+require "$pack/install/include/kunlun/k200.h" "$pack/install/lib/kunlunk200/kernels/kunlun-dense-q6-onchip.bin"
+if [[ "$PWD$pack${XRE:-}${XDNN:-}" =~ [[:space:]] ]]; then
+    echo 'Build and SDK paths must not contain spaces (quant/link.args).' >&2
+    fail=1
+fi
+if ((fail)); then
+    echo 'See dense27/README.md for the external build prerequisites.' >&2
+    exit 1
+fi
+echo 'Dense27 external files found. ABI, kernel revisions and model files are checked separately.'

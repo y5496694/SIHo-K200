@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+args=(build/linear.spv build/gemm.spv)
+case "${1:-}" in
+    '') test_binary=./build/test_vk ;;
+    --bench|--stress|--import|--portable|--prepared|--rows|--cache|--gqa) test_binary=./build/test_vk; args=("$1") ;;
+    --mock) test_binary=./build/test_mock ;;
+    --mock-bench) test_binary=./build/test_mock; args=(--bench) ;;
+    --mock-import) test_binary=./build/test_mock; args=(--import) ;;
+    --mock-portable) test_binary=./build/test_mock; args=(--portable) ;;
+    --mock-prepared) test_binary=./build/test_mock; args=(--prepared) ;;
+    --mock-rows) test_binary=./build/test_mock; args=(--rows) ;;
+    --mock-cache) test_binary=./build/test_mock; args=(--cache) ;;
+    --mock-gqa) test_binary=./build/test_mock; args=(--gqa) ;;
+    --sanitize) test_binary=./build/test_sanitize ;;
+    *) echo 'usage: vulkan/check [--mock|--sanitize|--bench|--stress|--import|--portable|--prepared|--rows|--cache|--gqa|--mock-bench|--mock-import|--mock-portable|--mock-prepared|--mock-rows|--mock-cache|--mock-gqa]' >&2; exit 2 ;;
+esac
+sdk=$(realpath "${SDK:-../.vk/usr}")
+lib="$sdk/lib/x86_64-linux-gnu"
+export LD_LIBRARY_PATH="$lib:${LD_LIBRARY_PATH:-}"
+export VK_DRIVER_FILES="$PWD/build/lvp-$$.json"
+export LP_NUM_THREADS=2
+trap 'rm -f -- "$VK_DRIVER_FILES"' EXIT
+python3 - "$lib" "$VK_DRIVER_FILES" "$sdk" <<'PY'
+import json,sys
+from pathlib import Path
+icd = Path(sys.argv[3])/'share/vulkan/icd.d'
+path = icd/'lvp_icd.x86_64.json'
+if not path.is_file():
+    path = icd/'lvp_icd.json'
+d=json.loads(path.read_text())
+d['ICD']['library_path']=sys.argv[1]+'/libvulkan_lvp.so'
+Path(sys.argv[2]).write_text(json.dumps(d))
+PY
+"$test_binary" "${args[@]}"

@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p build
+k="${K200_HOME:-$HOME/k200}"
+old="$k/qwen4-4pd/experiments/sdnn-codex-v1/ko-mtp/gdn-align/plugin-v1/backend"
+g++ -Wall -Wextra -Werror -std=c++17 -O3 -I"$old" test_window.cpp -o build/test_window
+g++ -std=c++17 -Wall -Wextra -Werror -O2 test_shard.cpp -o build/test_shard
+build/test_shard
+python3 -B - <<'PY'
+from inspect_gguf import inspect, MODEL
+import subprocess,os
+s,index=inspect(MODEL)
+assert s['file_bytes']==36078192352 and s['padding_bytes']==0
+assert s['placement_bytes']['host_q4']==100*256*589824
+for layer in range(40):
+    tensors=[index[f'blk.{layer}.ffn_{op}_exps.weight'] for op in ['gate','up','down']]
+    if all(t['type']=='Q4_K' for t in tensors):
+        args=['./build/test_window',str(MODEL),*[str(t['offset']) for t in tensors]]
+        for extra in ('0','3','12','20'):
+            subprocess.run(args,env=dict(os.environ,K200_BANK_CACHE=extra),check=True)
+        break
+else:
+    raise RuntimeError('No Q4_K down expert layer')
+PY
+
+root="$k/qwen4-4pd"
+experiments="$root/experiments/sdnn-codex-v1"
+router="$experiments/router-f32"
+aligned="$experiments/ko-mtp/gdn-align"
+base="$aligned/captured-fixture-review/kernel-155-review/ko-review/lib"
+g++ -std=gnu++17 -O2 -march=native -ffp-contract=off -Wall -Wextra \
+  -I"$root/src-kunlun/ggml/include" -iquote "$router" -iquote "$router/build" \
+  -iquote "$aligned/plugin-v1/backend" test_router.cpp \
+  "$base/libggml-base.so.1" -Wl,-rpath,"$base" -o build/test_router
+build/test_router
+g++ -std=gnu++17 -O2 -march=native -ffp-contract=off -Wall -Wextra -Wno-unused-function \
+  -I"$root/src-kunlun/ggml/include" -iquote "$experiments/integrated/validated/host-xre" \
+  -iquote "$experiments/strict-dma" -iquote "$aligned/plugin-v1/backend" \
+  -iquote "$experiments/ko-mtp/routed-vector" dual-q6-route-test.cpp \
+  "$base/libggml-base.so.1" -Wl,-rpath,"$base" -o build/dual-q6-route-test
+build/dual-q6-route-test

@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Keep paths supplied by the caller relative to their working directory.
+set -euo pipefail
+root="$(dirname -- "$(realpath -- "$0")")"
+export PYTHONSAFEPATH=1
+export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+cmd=${1:-help}
+if (($#)); then shift; fi
+run_python() {
+    exec "$root/run" -- python "$@"
+}
+run_text_entry() {
+    # argparse exits before model loading. Only a sole help flag can skip the card lock.
+    if [[ $# == 2 && ( "$2" == --help || "$2" == -h ) ]]; then
+        exec /usr/bin/python3 -B "$1" --help
+    fi
+    run_python "$@"
+}
+if [[ "$cmd" == solo ]]; then
+    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
+    mode=${1:-help}
+    if (($#)); then shift; fi
+    case "$mode" in
+        chat)
+            for arg in "$@"; do
+                if [[ "$arg" == --replay ]]; then
+                    echo 'CPU 모의 실행은 qwen4_runner/README.md의 별도 명령을 사용하세요.' >&2
+                    exit 2
+                fi
+            done
+            run_text_entry "$root/qwen4_runner/qwen.py" "$@" ;;
+        27b)
+            for arg in "$@"; do
+                if [[ "$arg" == --cpu-test || "$arg" == --cpu-test=* ]]; then
+                    echo '단독 모드에서는 CPU 모의 실행을 사용할 수 없습니다.' >&2
+                    exit 2
+                fi
+            done
+            run_text_entry "$root/dense27/qwen.py" "$@" ;;
+        serve27) run_text_entry "$root/dense27/server.py" "$@" ;;
+        hf) run_python -m resident_llm.local "$@" ;;
+        pt2) run_python -m k200.torch_export "$@" ;;
+        small) run_python -m resident_llm "$@" ;;
+        image|video) run_python -m resident_media "$mode" "$@" ;;
+        torch) run_python -m k200.solo_torch "$@" ;;
+        onnx) run_python -m onnx_backend.resident "$@" ;;
+        check) exec "$root/run" --timeout 180 -- "$root/tests/check-solo" ;;
+        help|-h|--help) cmd=help ;;
+        *) printf '지원하지 않는 K200 단독 연산 모드 %s\n' "$mode" >&2; exit 2 ;;
+    esac
+fi
+case "$cmd" in
+    status) exec "$root/run" --status ;;
+    ask) exec /usr/bin/python3 "$root/llm/qwen.py" ask "$@" ;;
+    fast27) run_python -m dense_fast "$@" ;;
+    chat|serve|smoke) run_python "$root/llm/qwen.py" "$cmd" "$@" ;;
+    image|video) run_python -m media "$cmd" "$@" ;;
+    torch) run_python -m k200 "$@" ;;
+    hf) run_python -m k200.hf "$@" ;;
+    onnx) run_python -m onnx_backend "$@" ;;
+    check) exec "$root/run" --timeout 120 -- "$root/tests/check" ;;
+    help|-h|--help)
+        cat <<'HELP'
+SIHo - K200 | KL1 로컬 추론
+  ./k200ctl status
+  ./k200ctl check                  실제 장치에서 연산과 정확도 검사
+K200 단독 모델 연산
+  ./k200ctl solo 27b --chat              Qwen3.8 27B 대화 기억, /reset으로 초기화, /quit 종료
+  ./k200ctl solo 27b --chat --mtp auto   초안 1~5토큰 검증, --mtp 0은 끔, 1~7은 고정 상한
+  ./k200ctl solo 27b --chat --lookup   반복 문구를 초안으로 활용, 최대 7토큰 검증
+  ./k200ctl solo 27b --chat --context 4096   긴 대화, 자동 MTP와 Q4_0
+  ./k200ctl solo 27b --chat --context 4096 --fast-prefill   장문 처리 가속, 답변이 달라질 수 있음
+  ./k200ctl solo 27b --chat --context 8192 --kv-bf16 --fast-prefill   긴 대화, BF16 캐시로 답변이 달라질 수 있음
+  ./k200ctl solo 27b --interactive --document 자료.txt --context 8192 --kv-bf16 --mtp auto
+  ./k200ctl solo 27b --interactive --document 자료.txt --document-cache 자료.kv --context 12288 --kv-q8 --lookup --fast-prefill
+  ./k200ctl solo 27b --chat --context 16384 --kv-q8 --lookup --fast-prefill   16K 대화, 초안 KV는 첫 128토큰 이후 BF16
+  ./k200ctl solo 27b --interactive --document 자료.txt --context 16384 --kv-q8 --mtp 0 --fast-prefill   16K 문서 앞부분 저장 시 MTP 끔
+  ./k200ctl solo serve27 --context 8192 --kv-bf16 --cache-prefix   긴 문서용 로컬 API
+  ./k200ctl solo serve27 --context 4096 --reuse-chat   단일 사용자 대화 재사용
+  ./k200ctl solo serve27                 27B 로컬 API, http://127.0.0.1:18463/v1 및 /api/chat, /api/generate
+  ./k200ctl solo serve27 --cache-prefix  같은 문서나 긴 system 메시지의 앞부분 재사용
+  ./k200ctl solo 27b --interactive       각 질문을 독립적으로 처리
+  ./k200ctl solo 27b --interactive --document 자료.txt --mtp 2   긴 UTF-8 문서에 여러 질문
+  ./k200ctl solo 27b --chat --prefill-batch 8 --no-parallel-kv   이전 입력 계산 순서와 비교
+  ./k200ctl solo 27b --interactive --cache-prefix --mtp 2   같은 문서 앞부분 재사용
+  ./k200ctl solo 27b '질문' --q6 --tokens 64  원본 Q6_K 출력층 사용
+  ./k200ctl solo chat '질문' --tokens 32     Qwen4 Heretic, 호스트에서 선택된 가중치 공급
+  ./k200ctl solo chat --no-dual-rows 질문   병렬 분할과 상대 PD의 가중치 재사용 끄기
+  ./k200ctl solo chat --interactive --stream  여러 질문을 독립 처리, /quit 종료
+  ./k200ctl solo small '질문' --tokens 64    Qwen2.5 0.5B, 모델 전체를 한 칩에 상주
+  ./k200ctl solo image --offline --prompt 'An orange sailboat' --width 320 --height 320 --output boat.png
+  ./k200ctl solo video --offline --prompt 'Ocean waves at sunset' --output ocean.mp4
+  ./k200ctl solo video --offline --prompt 'Ocean waves at sunset' --parallel-video --head-tiles --output ocean-fast.mp4
+  ./k200ctl solo torch examples/torch_inference.py cuda
+  ./k200ctl solo hf --model 모델폴더 '질문' --tokens 64    로컬 Qwen2·Qwen3·Llama 밀집형 safetensors
+  ./k200ctl solo pt2 --model model.pt2 --inputs in.npz --output out.npz    PyTorch 정적 내보내기
+  ./k200ctl solo onnx --model model.onnx --inputs in.npz --output out.npz
+  ./k200ctl solo check
+CPU와 K200을 함께 쓰는 경로
+  ./k200ctl fast27 --interactive --tokens 128   Qwen3.8 27B와 MTP, 출력 실시간 표시
+  ./k200ctl fast27 --serve               대화 서버
+  ./k200ctl chat '질문'            Qwen4 단일 질문
+  ./k200ctl serve                  127.0.0.1:18462에서 대화 서버 실행
+  ./k200ctl ask '질문'             실행 중인 대화 서버에 질문
+  ./k200ctl smoke --bench-tokens 64 --repeats 3
+  ./k200ctl image --offline --prompt 'A red sailboat at sunrise' --output boat.png
+  ./k200ctl video --offline --prompt 'Waves on a golden beach' --output waves.mp4
+  ./k200ctl torch --map-devices examples/torch_inference.py cuda
+  ./k200ctl hf /path/to/local-model "질문" --tokens 128
+  ./k200ctl onnx --model model.onnx --inputs in.npz --output out.npz
+서버를 실행하는 동안 다른 K200 작업은 대기하지 않고 종료됩니다. Ctrl+C로 서버를 종료하세요.
+HELP
+        ;;
+    *) printf '알 수 없는 명령 %s. ./k200ctl help 를 확인하세요.\n' "$cmd" >&2; exit 2 ;;
+esac

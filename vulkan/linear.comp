@@ -1,0 +1,29 @@
+#version 450
+#ifndef KL1_TILE
+#define KL1_TILE 8
+#endif
+layout(local_size_x = KL1_TILE, local_size_y = KL1_TILE, local_size_z = 1) in;
+layout(set = 0, binding = 0, std430) readonly buffer Input { float x[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Weight { float w[]; };
+layout(set = 0, binding = 2, std430) writeonly buffer Output { float y[]; };
+layout(push_constant) uniform Shape { uint m; uint n; uint k; } shape;
+
+void main() {
+    uint row = gl_GlobalInvocationID.y;
+    uint col = gl_GlobalInvocationID.x;
+    if (row >= shape.m || col >= shape.n) return;
+    float sum = 0.0;
+    for (uint t = 0; t < shape.k; ++t) {
+#ifdef KL1_LEFT_KM
+        sum += x[t * shape.m + row]
+#else
+        sum += x[row * shape.k + t]
+#endif
+#ifdef KL1_RIGHT_KN
+             * w[t * shape.n + col];
+#else
+             * w[col * shape.k + t];
+#endif
+    }
+    y[row * shape.n + col] = sum;
+}

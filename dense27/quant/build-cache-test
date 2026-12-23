@@ -1,0 +1,31 @@
+#!/bin/bash
+# Build only. Hardware tests must use the guarded launcher.
+set -euo pipefail
+cd "$(dirname "$0")"
+home="${K200_HOME:-$HOME/k200}"
+if [[ -f "${K200_HOME:-$HOME/k200}/env.sh" ]]; then
+    source "$home/env.sh"
+else
+    source ../../scripts/sdk-env.sh
+fi
+run="${K200_LAUNCH_PACK:-${K200_HOME:-$HOME/k200}/k200-launch-pack-v1}"
+prefix="$run/install"
+fast="$PWD/build-lib"
+old="$home/qwen4-4pd/experiments/sdnn-codex-v1"
+start="$old/ko-mtp/startup-quality"
+ggml="$home/dual"
+test -f "$fast/libkunlunk200.so.0"
+test -f ../build/startup.cpp
+for kernel in quant wide ffn owner2 owner4 silu; do
+    test -s "$fast/kernels/d27-$kernel.bin"
+    test -s "$fast/kernels/d27-$kernel.entry"
+done
+export TMPDIR="$fast/tmp"
+g++ -std=c++17 -O3 -march=native -ffp-contract=off -Wall -Wextra -Werror -I. -I../build \
+    -isystem "$prefix/include" -isystem "$XRE/include" -isystem "$XDNN/include" \
+    -isystem "$ggml/src/llama/ggml/include" -isystem "$start/k8-lifetime-v2" -isystem "$old/expert" \
+    -DKL_KERNEL_DIR="\"$prefix/lib/kunlunk200/kernels\"" check-cache.cpp ../build/startup.cpp \
+    -Wl,--disable-new-dtags,-rpath,"$fast:$XRE/lib64:$XDNN/so:$ggml/build/llama/bin" \
+    -L"$fast" -L"$XRE/lib64" -L"$XDNN/so" -L"$ggml/build/llama/bin" \
+    -lkunlunk200 -lxpuapi -lxpurt -lggml-base -pthread -o "../build/check-cache.new"
+mv "../build/check-cache.new" "../build/check-cache"

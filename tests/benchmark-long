@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Reproduce long-context measurements on the local K200. Writes a new results directory."""
+from argparse import ArgumentParser
+from pathlib import Path
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode=True
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from dense27.verify_receipt import check,verify_sequence
+from tests import dense_recall,dense_sweep,dense_texts,dense_workloads,dense_extended_kv
+from dense27.qwen import MTP_OPTIONS
+from tests.dense_document_prompts import document,questions,varying_questions
+from tests.dense_long_generation import RECALL,STORY,TABLE,table_scores
+
+
+# The row counts leave space for the chat template, questions and outputs.
+EXTENDED={
+    '8k':(8192,327,'--kv-bf16'), 'file8k':(8192,327,'--kv-bf16'),
+    '9k':(9216,366,'--kv-bf16'), 'file12k':(12288,490,'--kv-q8'),
+    '14k':(14336,570,'--kv-q8'), 'file16k':(16384,653,'--kv-q8'),
+    '16k':(16384,652,'--kv-q8'),
+}
+
+
+def suite(path,mode):
+    if mode in EXTENDED:
+        _,count,flag=EXTENDED[mode]
+        if mode.startswith('file'):
+            path.write_text(dense_extended_kv.text(count),encoding='utf-8')
+            prompts=[q for q,_ in dense_extended_kv.RETRIEVE]+[dense_extended_kv.FIRST]
+            args=['--interactive','--document',str(path)]
+        else:
+            prompts=dense_extended_kv.conversation(count)
+            args=['--chat']
+        return '\n'.join(prompts)+'\n',args+['--tokens','16',flag]
+    if mode.startswith('sweep'):
+        texts=[q for q,_ in dense_sweep.examples(int(mode[-1]))]
+        return '\n'.join(texts)+'\n',['--interactive','--tokens','16']
+    if mode.startswith('write'):
+        texts=dense_workloads.prompts(int(mode[-1]))
+        return '\n'.join(texts)+'\n',['--interactive','--tokens','256']
+    if mode=='eval':
+        return '\n'.join(dense_texts.EVALUATION)+'\n',['--interactive','--tokens','128']
+    if mode=='4k':
+        return (subprocess.check_output([sys.executable,'-B',ROOT/'tests/dense_4k_prompt.py'],text=True),
+                ['--chat','--tokens','16'])
+    if mode=='recall':
+        return '\n'.join(dense_recall.prompts())+'\n',['--interactive','--tokens','16']
+    path.write_text(document()+'\n',encoding='utf-8')
+    if mode=='generate':
+        lines,limit=[STORY,TABLE,STORY,RECALL],192
+    elif mode=='table':
+        lines,limit=[TABLE,TABLE,RECALL],384
+    elif mode=='variable':
+        lines,limit=[q for q,_ in varying_questions()],16
+    else:
+        lines,limit=questions(),16
+    return '\n'.join(lines)+'\n',['--interactive','--tokens',str(limit),'--document',str(path)]
+
+
+def summary(rows,mode):
+    verify_sequence(rows)
+    data=dict(mode=mode,setup_s=rows[0]['setup_s'],prompt_tokens=[r['prompt_tokens'] for r in rows],
+              prefill_s=[r['prefill_s'] for r in rows],cached_tokens=[r['cached_tokens'] for r in rows],
+              output_tokens=[r['output_tokens'] for r in rows],
+              post_first_tps=[r['post_first_tps'] for r in rows])
+    seconds=sum(r['post_first_s'] for r in rows)
+    count=sum(max(0,r['output_tokens']-1) for r in rows)
+    data.update(post_first_tps_total=count/seconds if seconds else None,
+                prefill_total_s=sum(data['prefill_s']))
+    if mode in EXTENDED:
+        capacity,_,flag=EXTENDED[mode]
+        doc=mode.startswith('file')
+        targets=[x for _,x in dense_extended_kv.RETRIEVE]
+        targets.append(targets[0] if doc else dense_extended_kv.RESET[1])
+        check(len(rows)==5 and all(r['context']==capacity and r['kv_bf16']==(flag=='--kv-bf16') and
+              r.get('kv_q8',False)==(flag=='--kv-q8') for r in rows),'extended KV coverage')
+        if doc:
+            reused=rows[0]['cached_tokens'] or rows[0]['saved_prefix_tokens']
+            check(reused>=capacity-512 and all(r['cached_tokens']==reused for r in rows[1:]),
+                  'extended document reuse')
+            check(rows[0]['token_ids']==rows[-1]['token_ids'],'repeated question')
+            if 'document_cache' in rows[0]:
+                data.update({k:v for k,v in rows[0].items() if k.startswith('document_')})
+        else:
+            check([r['state_reset'] for r in rows]==[True,False,False,False,True] and
+                  rows[1]['retained_tokens']==rows[0]['session_tokens'],'extended chat reset')
+        data.update(answers=[r['answer'] for r in rows],first_elapsed_s=rows[0]['elapsed_s'],
+                    exact=sum(r['answer'].strip()==t for r,t in zip(rows,targets)))
+    elif mode=='recall' or mode.startswith('sweep'):
+        scores=(dense_recall.score(rows) if mode=='recall'
+                else dense_sweep.score(int(mode[-1]),rows))
+        data.update(exact=sum(r['exact'] for r in scores),retrieval=scores)
+    elif mode=='eval' or mode.startswith('write'):
+        check(len(rows)==len(dense_texts.EVALUATION if mode=='eval' else dense_workloads.TASKS)
+              and all(r['state_reset'] and not r['cached_tokens'] for r in rows),'independent replies')
+    elif mode=='4k':
+        check(len(rows)==3 and rows[0]['prompt_tokens']==4021 and rows[1]['retained_tokens']>4020
+              and rows[2]['state_reset'],'long chat positions')
+        data.update(answers=[r['answer'] for r in rows],retained_tokens=rows[1]['retained_tokens'])
+    else:
+        check(all(r['cached_tokens']==rows[0]['saved_prefix_tokens']>0 for r in rows[1:]),
+              'no document reuse')
+        if mode=='generate':
+            check(len(rows)==4,'generation test length')
+            data.update(identical_repeat=rows[0]['token_ids']==rows[2]['token_ids'],
+                        recall=rows[3]['answer'])
+        elif mode=='table':
+            check(len(rows)==3,'table test length')
+            data.update(**table_scores(rows[0]['answer']),
+                        identical_repeat=rows[0]['token_ids']==rows[1]['token_ids'],
+                        recall=rows[2]['answer'])
+        elif mode=='variable':
+            cases=varying_questions()
+            check(len(rows)==len(cases) and max(data['prompt_tokens'])-min(data['prompt_tokens'])>256,
+                  'variable question lengths')
+            data.update(answers=[r['answer'] for r in rows],
+                        exact=sum(r['answer'].strip()==a for r,(_,a) in zip(rows,cases)))
+        else:
+            check(len(rows)==3,'question count')
+            data.update(answers=[r['answer'] for r in rows])
+    return data
+
+
+def main():
+    cli=ArgumentParser(description=__doc__,allow_abbrev=False)
+    cli.add_argument('trials',nargs='+',choices=('4k',*EXTENDED,'file','generate','table','variable','recall','eval',
+        'sweep0','sweep1','sweep2','sweep3','write0','write1','write2'))
+    cli.add_argument('--mtp',choices=MTP_OPTIONS,default='auto')
+    cli.add_argument('--fast-prefill',action='store_true')
+    cli.add_argument('--lookup',action='store_true')
+    cli.add_argument('--cpu',type=int,default=int(os.environ.get('K200_BENCH_CPU',3)))
+    cli.add_argument('--prefill-batch',type=int,choices=(8,64,128),help='Default 128, or 64 for large documents with fixed MTP 1-3')
+    cli.add_argument('--document-cache',type=Path,help='Use a private file for repeats of the same extended document test')
+    cli.add_argument('--no-parallel-kv',action='store_true')
+    a=cli.parse_args()
+    if a.fast_prefill and a.prefill_batch not in (None,128):
+        cli.error('--fast-prefill requires --prefill-batch 128')
+    if set(EXTENDED).intersection(a.trials) and a.no_parallel_kv:
+        cli.error('extended KV requires parallel attention')
+    small_depth=a.mtp in ('1','2','3')
+    if small_depth and {'file8k','file12k'}.intersection(a.trials) and (a.fast_prefill or a.prefill_batch==128):
+        cli.error('use 64 or fewer rows for large prefix caches with MTP depths 1-3')
+    if 'file16k' in a.trials and a.mtp!='0':
+        cli.error('file16k needs --mtp 0')
+    if a.lookup and a.mtp in ('0','1'):
+        cli.error('lookup needs MTP depth at least 2')
+    if a.document_cache and (len(set(a.trials))!=1 or a.trials[0] not in {'file8k','file12k','file16k'}):
+        cli.error('--document-cache needs repeated runs of one extended file test')
+    if a.cpu not in os.sched_getaffinity(0):
+        cli.error('choose an available logical CPU')
+    (ROOT/'results').mkdir(exist_ok=True)
+    dest=Path(tempfile.mkdtemp(prefix='long-',dir=ROOT/'results'))
+    print(dest,flush=True)
+    for i,trial in enumerate(a.trials,1):
+        name=dest/f'{i}-{trial}'
+        text,extra=suite(dest/'document.txt',trial)
+        context=2048 if trial=='eval' else 4095 if trial in ('sweep1','sweep3') else 4096
+        if trial in EXTENDED:
+            context=EXTENDED[trial][0]
+        if a.document_cache:
+            extra+=['--document-cache',str(a.document_cache.expanduser().absolute())]
+        batch=a.prefill_batch or (64 if trial in ('file8k','file12k') and small_depth else 128)
+        cmd=['taskset','-c',str(a.cpu),'./k200ctl','solo','27b','--context',str(context),
+             '--json','--verbose','--mtp',str(a.mtp),'--prefill-batch',str(batch),*extra]
+        if a.no_parallel_kv:
+            cmd.append('--no-parallel-kv')
+        if a.fast_prefill:
+            cmd.append('--fast-prefill')
+        if a.lookup:
+            cmd.append('--lookup')
+        print(' '.join(cmd),flush=True)
+        with name.with_suffix('.jsonl').open('w') as output, name.with_suffix('.log').open('w') as log:
+            subprocess.run(cmd,input=text,stdout=output,stderr=log,encoding='utf-8',cwd=ROOT,check=True)
+        # splitlines() would also split U+0085, U+2028 and U+2029 inside answers.
+        with name.with_suffix('.jsonl').open(encoding='utf-8') as source:
+            rows=list(map(json.loads,source))
+        data=summary(rows,trial)
+        name.with_suffix('.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
+        print(json.dumps(data,ensure_ascii=False),flush=True)
+
+
+if __name__=='__main__':
+    main()

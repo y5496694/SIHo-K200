@@ -1,0 +1,66 @@
+#version 450
+// One workgroup per query row. Q[batch,m,k], K[batch/b_group,n,k],
+// optional additive mask C, and normalized probabilities Y[batch,m,n].
+#ifndef KL1_TILE
+#define KL1_TILE 8
+#endif
+#define LANES (KL1_TILE * KL1_TILE)
+layout(local_size_x = KL1_TILE, local_size_y = KL1_TILE, local_size_z = 1) in;
+layout(set = 0, binding = 0, std430) readonly buffer Query { float q[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Key { float key[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Mask { float c[]; };
+layout(set = 0, binding = 3, std430) buffer Output { float y[]; };
+layout(push_constant, std430) uniform Parameters {
+    uint m, n, k, batch, flags, activation;
+    float alpha, beta;
+    uint c_batch, c_rows, c_cols, b_group;
+} p;
+shared float scratch[LANES];
+
+void main() {
+    uint i = gl_WorkGroupID.y;
+    uint z = gl_WorkGroupID.z;
+    uint lane = gl_LocalInvocationIndex;
+    uint row = z * p.m + i;
+    uint base_k = (z / p.b_group) * p.n;
+    float largest = uintBitsToFloat(0xff800000u);
+    for (uint j = lane; j < p.n; j += LANES) {
+        float dot_product = 0.0;
+        for (uint t = 0; t < p.k; ++t)
+            dot_product += q[row * p.k + t] * key[(base_k + j) * p.k + t];
+        float v = p.alpha * dot_product;
+        if (p.beta != 0.0) {
+            uint ci = p.c_batch == 1 ? 0 : z;
+            ci = ci * p.c_rows + (p.c_rows == 1 ? 0 : i);
+            ci = ci * p.c_cols + (p.c_cols == 1 ? 0 : j);
+            v += p.beta * c[ci];
+        }
+        y[row * p.n + j] = v;
+        largest = max(largest, v);
+    }
+    scratch[lane] = largest;
+    barrier();
+    for (uint stride = LANES / 2; stride > 0; stride >>= 1) {
+        if (lane < stride) scratch[lane] = max(scratch[lane], scratch[lane + stride]);
+        barrier();
+    }
+    largest = scratch[0];
+    barrier(); // Do not reuse scratch until all lanes have read the maximum.
+    float total = 0.0;
+    // Each lane only reads its own previous writes to Y.
+    for (uint j = lane; j < p.n; j += LANES) {
+        uint dst = row * p.n + j;
+        float weight = isinf(largest) ? 0.0 : exp(y[dst] - largest);
+        y[dst] = weight;
+        total += weight;
+    }
+    scratch[lane] = total;
+    barrier();
+    for (uint stride = LANES / 2; stride > 0; stride >>= 1) {
+        if (lane < stride) scratch[lane] += scratch[lane + stride];
+        barrier();
+    }
+    // A fully blocked row has zero total weight and remains exactly zero.
+    float inv = scratch[0] == 0.0 ? 0.0 : 1.0 / scratch[0];
+    for (uint j = lane; j < p.n; j += LANES) y[row * p.n + j] *= inv;
+}

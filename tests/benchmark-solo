@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Reproduce the workstation benchmarks in a new directory, one workload at a time.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+output=${1:-"results/benchmark-$(date +%Y%m%d-%H%M%S)"}
+mkdir "$output"
+bench() {
+    local name=$1
+    shift
+    taskset -c "${K200_BENCH_CORE:-3}" ./k200ctl solo "$@" >"$output/$name.json" 2>"$output/$name.log"
+    printf '%s\n' "$output/$name.json"
+}
+bench solo-q4 chat '대한민국의 수도는? 한글 두 글자로만 답하세요.' --tokens 2 --cache 0 --json --verbose
+for n in 12 0; do
+    bench solo-q4-$n chat '무지개의 일곱 색을 순서대로 나열해.' --tokens 16 --cache "$n" --json --verbose
+done
+printf '%s\n' '무지개의 일곱 색을 순서대로 나열해.' '대한민국의 수도는? 한글 두 글자로만 답하세요.' |
+    taskset -c "${K200_BENCH_CORE:-3}" ./k200ctl solo chat --interactive --tokens 16 --cache 20 --json --verbose \
+    >"$output/solo-q4-warm.jsonl" 2>"$output/solo-q4-warm.log"
+for mode in pack dual raw; do
+    case "$mode" in
+        pack) flags=(--pack);;
+        dual) flags=(--pack --devices 0,1);;
+        raw) flags=(--no-pack);;
+    esac
+    bench solo-v2-$mode small '대한민국의 수도는 어디인가요?' --tokens 12 --repeats 5 --json "${flags[@]}"
+done
+bench solo-v2-long small '태양계의 행성들을 순서대로 소개해 주세요.' --tokens 64 --repeats 3 --json --pack
+bench solo-v2-image image --offline --prompt 'poster art of a solitary orange sailboat on a cobalt blue lake, snowy mountain under the sun in the background, stark colors, vintage vector illustration' --width 320 --height 320 --steps 16 --pack --load-threads 1 --output "$output/solo-v2.png"
+bench solo-v2-video video --offline --prompt 'Ocean waves rolling ashore on a golden beach, beautiful sunset, white foam flooding across wet sand in the foreground, wide angle, detailed nature photography' --width 384 --height 256 --frames 12 --fps 6 --pack --load-threads 1 --output "$output/solo-v2.mp4"
+bench solo-512 image --offline --prompt 'poster art of a solitary orange sailboat on a cobalt blue lake, snowy mountain under the sun in the background, stark colors, vintage vector illustration' --width 512 --height 512 --steps 16 --pack --load-threads 1 --output "$output/solo-512.png"
+taskset -c "${K200_BENCH_CORE:-3}" ./k200ctl solo chat '대한민국의 수도는? 한글 두 글자로만 답하세요.' --tokens 4 --stream >"$output/solo-stream.txt" 2>"$output/solo-stream.log"

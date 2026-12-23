@@ -1,0 +1,59 @@
+#version 450
+#ifndef KL1_TILE
+#define KL1_TILE 8
+#endif
+layout(local_size_x = KL1_TILE, local_size_y = KL1_TILE, local_size_z = 1) in;
+layout(set = 0, binding = 0, std430) readonly buffer Left { float a[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Right { float b[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Addend { float c[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer Output { float y[]; };
+
+layout(push_constant, std430) uniform Parameters {
+    uint m, n, k, batch, flags, activation;
+    float alpha, beta;
+    uint c_batch, c_rows, c_cols;
+#ifdef KL1_GROUPED
+    uint b_group;
+#endif
+} p;
+
+void main() {
+    uint i = gl_GlobalInvocationID.y;
+    uint j = gl_GlobalInvocationID.x;
+    uint z = gl_GlobalInvocationID.z;
+    if (i >= p.m || j >= p.n || z >= p.batch) return;
+    uint base_a = (p.flags & 4u) != 0 ? 0 : z * p.m * p.k;
+#ifdef KL1_GROUPED
+    uint base_b = (z / p.b_group) * p.n * p.k;
+#else
+    uint base_b = (p.flags & 8u) != 0 ? 0 : z * p.n * p.k;
+#endif
+    float sum = 0.0;
+    for (uint t = 0; t < p.k; ++t) {
+        uint ai = (p.flags & 1u) != 0 ? t * p.m + i : i * p.k + t;
+        uint bi = (p.flags & 2u) != 0 ? j * p.k + t : t * p.n + j;
+        sum += a[base_a + ai] * b[base_b + bi];
+    }
+    float v = p.alpha * sum;
+#ifdef KL1_GATED
+    float gate = 0.0;
+#endif
+    if (p.beta != 0.0) {
+        uint ci = p.c_batch == 1 ? 0 : z;
+        ci = ci * p.c_rows + (p.c_rows == 1 ? 0 : i);
+        ci = ci * p.c_cols + (p.c_cols == 1 ? 0 : j);
+#ifdef KL1_GATED
+        gate = p.beta * c[ci];
+#else
+        v += p.beta * c[ci];
+#endif
+    }
+    if (p.activation == 1) v = max(v, 0.0);
+    else if (p.activation == 2) v = v / (1.0 + exp(-v));
+    else if (p.activation == 3) v = 1.0 / (1.0 + exp(-v));
+    else if (p.activation == 4) v = 0.5 * v * (1.0 + tanh(0.7978845608 * (v + 0.044715 * v*v*v)));
+#ifdef KL1_GATED
+    v *= gate;
+#endif
+    y[(z * p.m + i) * p.n + j] = v;
+}

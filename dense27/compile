@@ -1,0 +1,99 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p build
+if [[ -f "${K200_HOME:-$HOME/k200}/env.sh" ]]; then
+    source "${K200_HOME:-$HOME/k200}/env.sh"
+else
+    source ../scripts/sdk-env.sh
+fi
+home="${K200_HOME:-$HOME/k200}"
+base="$home/qwen4-4pd"
+old="$base/experiments/sdnn-codex-v1"
+ko="$old/ko-mtp"
+warm="$ko/warm-baseline/owner-review/lib"
+start="$ko/startup-quality"
+sdk="${XRE:-$home/sdk/xpu-4.33.0}"
+flags=(-Wall -Wextra -std=c++17 -O3 -ffp-contract=off -Ibuild
+    -I"$base/src-kunlun/include" -I"$base/src-kunlun/ggml/include"
+    -I"$sdk/include" -I"$start/k8-lifetime-v2" -I"$old/expert")
+libs=("$warm/libllama.so.1" "$warm/libggml.so.1" "$warm/libggml-base.so.1"
+    -Wl,--disable-new-dtags,-rpath,"$warm" -ldl)
+if [[ ${1:-} == --lifetime-offline ]]; then
+    mkdir -p build/lifetime
+    # This target supplies its own inert probe image and fake runtime.
+    : > build/lifetime/images.h
+    g++ -Ibuild/lifetime "${flags[@]}" test_lifetime.cpp -o build/offline-lifetime
+    exec build/offline-lifetime
+fi
+if [[ ${1:-} == --draftbf-offline ]]; then
+    g++ "${flags[@]}" -DD27_TEST -march=native -fopenmp test_draftbf.cpp "${libs[@]}" -o build/offline-draftbf
+    exec build/offline-draftbf
+fi
+if [[ ${1:-} == --kvq8-offline ]]; then
+    g++ "${flags[@]}" -DD27_TEST -march=native -fopenmp test_kvq8.cpp "${libs[@]}" -o build/offline-kvq8
+    exec build/offline-kvq8
+fi
+if [[ ${1:-} == --kvbf-offline ]]; then
+    g++ "${flags[@]}" -DD27_TEST -march=native -fopenmp test_kvbf.cpp "${libs[@]}" -o build/offline-kvbf
+    exec build/offline-kvbf
+fi
+if [[ ${1:-} == --resnorm-offline ]]; then
+    g++ "${flags[@]}" -DD27_TEST -march=native -fopenmp test_resnorm.cpp "${libs[@]}" -o build/offline-resnorm
+    exec build/offline-resnorm
+fi
+if [[ ${1:-} == --mtp-offline ]]; then
+    g++ "${flags[@]}" -DD27_TEST -march=native -fopenmp test_long_mtp.cpp "${libs[@]}" -o build/offline-mtp
+    exec build/offline-mtp
+fi
+if [[ ${1:-} != --draftbf-test && ${1:-} != --kvq8-test && ${1:-} != --kvbf-test && ${1:-} != --resnorm-test && ${1:-} != --mtp-test && ${1:-} != --relink && ${1:-} != --attention-test && ${1:-} != --segments-test && ${1:-} != --gdn-test ]]; then
+g++ "${flags[@]}" -DD27_TEST -march=native -fopenmp main.cpp "${libs[@]}" -o build/offline.new
+mv build/offline.new build/offline
+if [[ ${1:-} == --offline ]]; then exit 0; fi
+python3 -B kernels.py
+sed -e 's/k200_prepare_four_pds/k200_prepare_two_pds/g' "$start/startup.h" > build/startup.h
+sed -e 's/k200_prepare_four_pds/k200_prepare_two_pds/g' -e 's/devices == 4/devices == 2/g' -e 's/startup needs four/startup needs two/g' "$start/startup.cpp" > build/startup.cpp
+fi
+read -r -a quant_libs <quant/link.args
+if [[ ${1:-} == --draftbf-test ]]; then
+    g++ "${flags[@]}" test_draftbf.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/test-draftbf.new
+    mv build/test-draftbf.new build/test-draftbf
+    exit 0
+fi
+if [[ ${1:-} == --kvq8-test ]]; then
+    g++ "${flags[@]}" test_kvq8.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/test-kvq8.new
+    mv build/test-kvq8.new build/test-kvq8
+    exit 0
+fi
+if [[ ${1:-} == --kvbf-test ]]; then
+    g++ "${flags[@]}" test_kvbf.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/test-kvbf.new
+    mv build/test-kvbf.new build/test-kvbf
+    exit 0
+fi
+if [[ ${1:-} == --resnorm-test ]]; then
+    g++ "${flags[@]}" test_resnorm.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/test-resnorm.new
+    mv build/test-resnorm.new build/test-resnorm
+    exit 0
+fi
+if [[ ${1:-} == --mtp-test ]]; then
+    g++ "${flags[@]}" test_long_mtp.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/test-mtp.new
+    mv build/test-mtp.new build/test-mtp
+    exit 0
+fi
+if [[ ${1:-} == --gdn-test ]]; then
+    g++ "${flags[@]}" test_gdn_hw.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/test-gdn.new
+    mv build/test-gdn.new build/test-gdn
+    exit 0
+fi
+if [[ ${1:-} == --segments-test ]]; then
+    g++ "${flags[@]}" test_segments_hw.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/test-segments.new
+    mv build/test-segments.new build/test-segments
+    exit 0
+fi
+if [[ ${1:-} == --attention-test ]]; then
+    g++ "${flags[@]}" test_attention_hw.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/test-attention.new
+    mv build/test-attention.new build/test-attention
+    exit 0
+fi
+g++ "${flags[@]}" main.cpp build/startup.cpp quant/mat.o "${libs[@]}" "${quant_libs[@]}" -o build/strict.new
+mv build/strict.new build/strict

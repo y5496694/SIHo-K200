@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+k="${K200_HOME:-$HOME/k200}"
+live="${K200_STATION:-$k/station-k200-live}"
+llama="$k/qwen4-4pd/src-upstream"
+sdk="${XRE:-$k/sdk/xpu-4.33.0}"
+for file in "$live"/{pack.h,ko_q6_head_sdnn_wide-image.h,lib/lib{ggml-cpu,ggml-base,llama}.so.1} \
+            "$llama"/{ggml/include/gguf.h,include/llama.h} "$sdk"/{include/xpu/runtime.h,lib64/libxpurt.so}; do
+    [[ -f "$file" ]] || { printf 'Missing %s. See llm/README.md for external dependencies.\n' "$file" >&2; exit 2; }
+done
+tmp="$(mktemp "$PWD/.sdnn.XXXXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+g++ -std=c++17 -shared -fPIC -O3 -mavx2 -fopenmp -Wall -Wextra -Werror -Wl,-z,defs,-z,now,-z,relro \
+  -I"$live" -I"$llama/ggml/include" -I"$llama/include" -I"$sdk/include" \
+  sdnn.cpp -L"$live/lib" -L"$sdk/lib64" -Wl,-rpath-link,"$live/lib" \
+  -l:libggml-cpu.so.1 -l:libggml-base.so.1 -l:libllama.so.1 -lxpurt -ldl -o "$tmp"
+chmod 755 "$tmp"
+mv -f "$tmp" libsdnn.so

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+if [[ -f "${K200_HOME:-$HOME/k200}/env.sh" ]]; then
+    source "${K200_HOME:-$HOME/k200}/env.sh"
+else
+    source ./scripts/sdk-env.sh
+fi
+printf '%s  %s\n' e97dc7d2ce0f34df8d6584d1e9eb49e22344ce55c2cd2dcc9ff0e9ca88bff0f5 "$XDNN/so/libxpuapi.so" | sha256sum --check
+g++ -std=c++17 -fPIC -shared -O3 -march=native -Wall -Wextra -Werror \
+    -isystem "$XRE/include" -isystem "$XDNN/include" native/kl1.cpp -o k200/libk200.so.new \
+    -L"$XRE/lib64" -L"$XDNN/so" -Wl,-z,defs,-rpath,"$XRE/lib64:$XDNN/so" -lxpuapi -lxpurt -pthread
+mv k200/libk200.so.new k200/libk200.so

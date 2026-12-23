@@ -1,0 +1,30 @@
+#!/bin/bash
+# Repeat the Korean benchmarks without modifying retained reference results.
+set -euo pipefail
+cd "$(dirname -- "$0")/.."
+mkdir -p results
+dest="$(mktemp -d "$PWD/results/benchmark-XXXXXX")"
+echo "$dest"
+for depth in "${@:-2}"; do
+    [[ $depth =~ ^[0-3]$ ]] || exit 2
+    name="$dest/mtp$depth"
+    (
+        echo '대한민국의 수도는?'
+        for iteration in 1 2 3; do
+            echo '무지개의 일곱 색을 순서대로 나열하고, 무지개가 생기는 이유를 쉽게 설명해 줘.'
+        done
+        echo '13+29의 답을 숫자로만 적으세요.'
+        echo '서울에서 부산까지 기차로 가는 짧은 여행을 그린 한국어 시를 두 줄로 써 줘.'
+    ) | taskset -c "${K200_BENCH_CPU:-3}" ./k200ctl solo 27b --tokens 64 --json --interactive --mtp "$depth" --verbose \
+          >"$name.jsonl" 2>"$name.log"
+    python3 -B dense27/verify_receipt.py "$name.jsonl"
+    python3 - "$name.jsonl" <<'PY'
+import sys,json,statistics
+with open(sys.argv[1]) as f:
+    rows=list(map(json.loads,f))
+rates=[r['post_first_tps'] for r in rows[1:4]]
+assert len(rows)==6 and all(r['output_tokens']==64 for r in rows[1:4])
+print('rates',rates,'median',statistics.median(rates))
+print('identical',len({tuple(r['token_ids']) for r in rows[1:4]})==1)
+PY
+done

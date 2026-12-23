@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p bin
+k="${K200_HOME:-$HOME/k200}"
+root="$k/qwen4-4pd"
+src="$root/experiments/sdnn-codex-v1"
+ko="$src/ko-mtp"
+sdk="${XRE:-$k/sdk/xpu-4.33.0}"
+xdnn="${XDNN:-$k/sdk/xdnn}/so"
+warm="$ko/warm-baseline/owner-review/lib"
+plugin="$ko/gdn-align/plugin-v1"
+start="$ko/startup-quality"
+for file in "$start"/startup.{h,cpp} "$warm"/lib{llama,ggml,ggml-base}.so.1 \
+            "$sdk/lib64/libxpurt.so.1" "$xdnn/libxpuapi.so"; do
+    [[ -f "$file" ]] || { printf 'Missing %s. See qwen4_runner/README.md for external dependencies.\n' "$file" >&2; exit 2; }
+done
+sed -e 's/k200_prepare_four_pds/k200_prepare_two_pds/g' "$start/startup.h" > bin/startup.h
+sed -e 's/k200_prepare_four_pds/k200_prepare_two_pds/g' -e 's/devices == 4/devices == 2/g' -e 's/startup needs four/startup needs two/g' "$start/startup.cpp" > bin/startup.cpp
+flags=(-O2 -std=c++17 -Wall -Wextra -Wpedantic -ffp-contract=off
+    -Ibin -I"$root/src-kunlun/include" -I"$root/src-kunlun/ggml/include"
+    -I"$ko/standalone/greedy" -I"$start/k8-lifetime-v2" -I"$src/expert" -I"$plugin/backend" -I"$sdk/include")
+libs=("$warm/libggml.so.1" "$warm/libggml-base.so.1" "$warm/libllama.so.1" -ldl -Wl,-rpath-link,"$warm")
+g++ "${flags[@]}" main.cpp bin/startup.cpp "${libs[@]}" "$sdk/lib64/libxpurt.so.1" "$xdnn/libxpuapi.so" -Wl,-rpath-link,"$sdk/lib64" -o bin/strict.new
+mv bin/strict.new bin/strict
+if [[ ${1:-} == --replay ]]; then
+    # The historical CPU-only simulator requires a 4-PD warmup. The graph
+    # itself is limited to the first two PDs, also checked by its receipt.
+    sed 's/require(devices == 2, "startup needs two PDs");/require(devices == 4, "unexpected CPU replay topology");/' bin/startup.cpp > bin/replay.cpp
+    g++ "${flags[@]}" -DPRIVATE_REPLAY main.cpp bin/replay.cpp "${libs[@]}" "$plugin/libxpurt.so.1" -o bin/replay.new
+    mv bin/replay.new bin/replay
+fi

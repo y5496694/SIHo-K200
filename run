@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eo pipefail
+root="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+original_path="$PATH"
+if [[ -f "${K200_HOME:-$HOME/k200}/env.sh" ]]; then
+    source "${K200_HOME:-$HOME/k200}/env.sh"
+else
+    source "$root/scripts/sdk-env.sh"
+fi
+export PATH="$root/.venv/bin:$PATH:$original_path"
+exec /usr/bin/python3 "$root/guard.py" "$@"

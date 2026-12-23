@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+for test in test_attnb test_fast test_prefill test_unpack test_top test_defer test_rope test_attn_half test_delta_tuned test_wide_state test_attn_segments test_attn_sixteen test_gdn_channels test_gdn_delta test_gdn_params test_mtp_cache test_ffn_add test_qrows test_qcache test_qsingle; do
+    g++ -O2 -std=c++17 -ffp-contract=off "$test.cpp" -o "$work/$test"
+    "$work/$test"
+done

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python -m unittest -v tests.test_device tests.test_hf
+cuda/build/test_cuda
+cuda/build/test_cuda_ex
+cuda/build/test_cuda_lt
+cuda/build/test_cuda_grouped
+cuda/build/test_cuda_gemv
+cuda/build/test_cuda_mixed
+cuda/build/test_cuda_scaled
+cuda/build/test_cuda_ops --pd 0
+cuda/build/test_cuda_ops --pd 1
+cuda/build/test_cuda_dnn
+cuda/build/test_cuda_decoder
+cuda/build/test_cuda_decoder --boundary
+cuda/build/example_cuda_dnn
+vulkan/check
+vulkan/check --stress
+vulkan/check --import
+vulkan/check --portable
+vulkan/check --prepared
+vulkan/check --rows
+vulkan/check --gqa
+python -m k200 --map-devices examples/torch_inference.py cuda
+python -m k200 --map-devices examples/torch_inference.py vulkan
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+python -m onnx_backend.example "$tmp"
+python -m onnx_backend --model "$tmp/model.onnx" --inputs "$tmp/in.npz" --output "$tmp/out.npz" --verify --repeat 3

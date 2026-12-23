@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Only unpack user-local dependencies for the reference run on Ubuntu 24.04 amd64.
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p .vk
+cd .vk
+apt-get download libvulkan-dev libvulkan1 mesa-vulkan-drivers=24.0.5-1ubuntu1 glslang-tools=14.0.0-2 \
+    libllvm17t64 libxcb-randr0 libx11-xcb1 libxcb-dri3-0 libxcb-present0 libxcb-xfixes0 \
+    libxcb-sync1 libxcb-shm0 libxshmfence1 libwayland-client0
+for d in *.deb; do dpkg-deb -x "$d" .; done

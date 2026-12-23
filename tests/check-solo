@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python -m tests.resident_ops
+python -m tests.resident_fx
+python -m tests.resident_extra
+python -m tests.compat_torch --repeat 1
+python -m tests.compat_export --repeat 1
+python -m tests.compat_decoder --repeat 1
+python -m onnx_backend.workloads --check
+for pd in 0 1; do
+    python -B -m onnx_backend.bench_extensions --device "$pd" --repeat 2
+    python -B -m k200.test_vision --check --pd "$pd" --repeat 2 mixed
+done
+python -m k200.solo_torch examples/torch_inference.py cuda
+python -m k200.solo_torch examples/torch_inference.py vulkan
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+python -m onnx_backend.example "$tmp"
+python -m onnx_backend.resident --model "$tmp/model.onnx" --inputs "$tmp/in.npz" --output "$tmp/out.npz" --verify --repeat 3 --pack
+python -m resident_llm '대한민국의 수도는 어디인가요?' --json --tokens 12 --repeats 2 >"$tmp/generation.json"
+python - "$tmp/generation.json" <<'PY'
+import json,sys
+from pathlib import Path
+report=json.loads(Path(sys.argv[1]).read_text())
+reference=json.loads(Path('resident_llm/cpu-check.json').read_text())[0]
+assert report['identical'] and report['inference_transfers']['host_token_ids_only']
+for run in report['runs']:
+    assert run['token_ids']==reference['answer_ids'] and run['stop']=='eos'
+print(report['answer'],report['median_decode_tps'],'tokens/s')
+PY

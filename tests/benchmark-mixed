@@ -1,0 +1,26 @@
+#!/bin/bash
+# Compare independent Korean prompts at each requested draft depth on a free card.
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+mkdir -p results
+dest="$(mktemp -d "$PWD/results/mixed-XXXXXX")"
+echo "$dest"
+[[ ${K200_BENCH_REQUESTS:-6} =~ ^[3-6]$ ]] || exit 2
+for depth in "${@:-auto}"; do
+    [[ $depth =~ ^([0-7]|auto)$ ]] || exit 2
+    name="$dest/mtp$depth"
+    python3 -B tests/dense_mixed_prompts.py |
+        sed -n "1,${K200_BENCH_REQUESTS:-6}p" |
+        taskset -c "${K200_BENCH_CPU:-3}" ./k200ctl solo 27b --tokens 64 --json --interactive --mtp "$depth" --verbose \
+           >"$name.jsonl" 2>"$name.log"
+    python3 -B dense27/verify_receipt.py "$name.jsonl"
+    python3 -B - "$name.jsonl" <<'PY'
+import json,statistics,sys
+with open(sys.argv[1]) as f:
+    rows=list(map(json.loads,f))
+rates=[r['post_first_tps'] for r in rows[:3]]
+assert len(rows)>=3 and all(r['prompt_tokens']==39 and r['output_tokens']==64 for r in rows[:3])
+print('rates',rates,'median',statistics.median(rates))
+print('identical',len({tuple(r['token_ids']) for r in rows[:3]})==1)
+PY
+done
